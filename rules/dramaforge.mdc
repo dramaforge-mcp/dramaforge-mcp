@@ -1,0 +1,15 @@
+---
+description: Use DramaForge MCP for AI short-drama planning (beat sheets, storyboards, character locks, platform video prompts, subtitles)
+globs: *
+---
+
+# DramaForge MCP
+
+When the user is working on an AI short drama (vertical short drama, 短剧, comic drama, book-trailer) and the DramaForge MCP server is connected:
+
+1. Start with `drama_outline` (genre: revenge, hidden_identity, sci_fi, time_loop, werewolf or ceo_fate) to get a 90-second beat sheet with a 3-second hook.
+2. Use `character_lock` before generating shots so the lead looks the same in every frame.
+3. Use `storyboard_kit` (platform: seedance, kling, veo, runway or sora) for a shot-by-shot storyboard with platform-tuned prompts.
+4. Use `subtitle_srt` for captions and `series_outline` for multi-episode arcs.
+
+Remote endpoint: https://mcp.getdramaforge.com/mcp/<LICENSE_KEY> (free Starter Pack with 100 credits at https://getdramaforge.com).
