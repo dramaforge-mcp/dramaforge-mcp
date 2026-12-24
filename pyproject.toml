@@ -1,0 +1,9 @@
+[project]
+name = "dramaforge-mcp"
+version = "0.1.0"
+description = "DramaForge MCP - AI short-drama production pipeline connector for Claude, ChatGPT and other MCP agents"
+requires-python = ">=3.10"
+dependencies = ["mcp>=1.0.0,<2.0.0"]
+
+[project.scripts]
+dramaforge-mcp = "server:cli"

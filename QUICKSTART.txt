@@ -1,0 +1,53 @@
+DramaForge MCP — quick start
+============================
+
+FASTEST WAY - remote MCP (no install)
+-------------------------------------
+1. Buy credits at https://getdramaforge.com ($10 = 1,000 credits; the 100 free credits starter pack is $0).
+   You receive a license key on the confirmation page and by email.
+2. Add this URL as a remote MCP connector in Claude.ai, Claude Desktop, ChatGPT, Cursor or any MCP client:
+   https://mcp.getdramaforge.com/mcp/<YOUR_LICENSE_KEY>
+3. Done. On first use the key is activated with Creem and your credits are loaded.
+
+LOCAL WAY (Claude Desktop / Cursor / any stdio MCP client)
+-----------------------------------------------------------
+
+What you get
+------------
+A Model Context Protocol (MCP) server that gives Claude, ChatGPT or Cursor a
+short-drama production line: genre beat-sheet templates, storyboard shot lists,
+character-consistency prompt kits and platform prompts for Kling, Seedance,
+Veo, Runway and Sora.
+
+1. Install uv (one-time): https://docs.astral.sh/uv/
+   macOS/Linux:  curl -LsSf https://astral.sh/uv/install.sh | sh
+   Windows:      powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+2. Unzip this folder somewhere, for example ~/dramaforge-mcp
+
+3. Add DramaForge to your MCP client. Example for Claude Desktop
+   (macOS: ~/Library/Application Support/Claude/claude_desktop_config.json
+    Windows: %APPDATA%\Claude\claude_desktop_config.json):
+
+   {
+     "mcpServers": {
+       "dramaforge": {
+         "command": "uv",
+         "args": ["run", "--directory", "/absolute/path/to/dramaforge-mcp", "python", "server.py"],
+         "env": { "DRAMAFORGE_LICENSE_KEY": "XXXX-XXXX-XXXX-XXXX-XXXX" }
+       }
+     }
+   }
+
+4. Restart the app. On your first tool call the license key is activated with
+   Creem and your credits are loaded:
+   - "DramaForge Credits — 1,000" pack  -> 1,000 credits
+   - "Starter Pack — 100 free credits" -> 100 credits
+
+Tools & credit costs
+--------------------
+drama_outline 1 · storyboard_kit 2 · character_lock 1 · video_prompt 1
+render_image 10 (needs FAL_KEY) · render_video 40 (needs FAL_KEY)
+
+No license key? The tools will point you to https://getdramaforge.com
+Free demo mode (no charging): set DRAMAFORGE_DEMO=1

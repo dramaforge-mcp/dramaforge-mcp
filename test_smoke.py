@@ -1,0 +1,17 @@
+import server
+
+print("--- drama_outline (hidden_identity) ---")
+out = server.drama_outline("被赶出家门的赘婿其实是集团总裁", genre="hidden_identity", episodes=3)
+print(out[:500])
+print("...")
+print()
+print("--- video_prompt (kling) ---")
+print(server.video_prompt("主角推开门发现桌上放着离婚协议", platform="kling")[:300])
+print()
+print("--- storyboard_kit ---")
+print(server.storyboard_kit("测试剧本", shot_count=3)[:200])
+print()
+print("--- character_lock ---")
+print(server.character_lock("25岁女性, 黑色长发, 白色连衣裙", role="protagonist")[:200])
+print()
+print("SMOKE TEST PASSED")
