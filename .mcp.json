@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "dramaforge": {
+      "type": "http",
+      "url": "https://mcp.getdramaforge.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DRAMAFORGE_LICENSE_KEY}"
+      }
+    }
+  }
+}
