@@ -24,6 +24,7 @@ COSTS = {
     "series_outline": 2,
     "hook_variants": 1,
     "adapt_for_platform": 1,
+    "story_bible": 1,
 }
 
 STORE = Path(os.environ.get("DRAMAForge_LEDGER", Path.home() / ".dramaforge" / "ledger.json"))
