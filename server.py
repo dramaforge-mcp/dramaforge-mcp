@@ -1,10 +1,12 @@
-"""DramaForge MCP - AI 短剧生产线连接器。
+"""DramaForge MCP - AI short-drama production line connector.
 
-给 Claude / ChatGPT / Cursor 等 MCP Agent 接上一整条短剧生产流水线:
-类型片节拍模板 -> 分镜表 -> 角色一致性锁定 -> 平台提示词 -> (可选)模型渲染。
+Plugs Claude / ChatGPT / Cursor and any MCP client into a short-drama pipeline:
+genre beat-sheet templates -> storyboard -> character consistency -> platform video
+prompts -> (optional) model rendering. A persistent story bible keeps projects
+consistent across chats.
 
-运行: uv run python server.py        (stdio, 本地接入 Claude Desktop 等)
-部署: 换成 streamable-http transport + Polar 积分计费即为远程版。
+Local run:  uv run python server.py      (stdio, for Claude Desktop etc.)
+Remote:     Cloudflare Worker (worker/worker.src.js) - Streamable HTTP + credits.
 """
 import json
 import os
@@ -19,20 +21,18 @@ from credits import ledger, COSTS
 mcp = FastMCP(
     "DramaForge",
     instructions=(
-        "DramaForge: AI short-drama production pipeline. "
-        "Use drama_outline to turn a premise into a beat sheet, "
-        "storyboard_kit for shot lists with platform-ready video prompts, "
-        "character_lock for consistency prompt kits, "
-        "video_prompt for single-shot optimization, "
-        "and render_image/render_video to generate media (needs FAL_KEY)."
+        "DramaForge: AI short-drama production line. "
+        "drama_outline turns a premise into a genre beat sheet; "
+        "storyboard_kit builds a shot list with platform-ready video prompts; "
+        "character_lock builds consistency prompt kits; video_prompt optimises a single shot; "
+        "subtitle_srt, series_outline, hook_variants and adapt_for_platform cover post and planning; "
+        "story_bible persists premise / characters / continuity across sessions; "
+        "render_image and render_video generate media (needs FAL_KEY)."
     ),
 )
 
+
 # ---------- helpers ----------
-
-def _ok(text: str) -> str:
-    return text
-
 
 def _genre_list() -> str:
     return ", ".join(f"{k} ({v['name']})" for k, v in GENRES.items())
@@ -42,160 +42,12 @@ def _platform_list() -> str:
     return ", ".join(f"{k} ({v['name']})" for k, v in PLATFORMS.items())
 
 
-def _build_video_prompt(shot: dict, platform: str, style: str) -> str:
-    p = PLATFORMS.get(platform, PLATFORMS["kling"])
-    parts = [shot.get("content", ""), shot.get("camera", ""), style or ""]
-    return " + ".join(x for x in parts if x) + f" [platform: {p['name']}]"
-
-
-# ---------- tools ----------
-
-@mcp.tool()
-def drama_outline(premise: str, genre: str = "revenge", duration: str = "90s", episodes: int = 1, user_id: str = "demo") -> str:
-    """Turn a one-line premise into a structured short-drama beat sheet with hooks, timing and cliffhangers.
-
-    Args:
-        premise: 一句话故事设定(例: 被赶出家门的赘婿其实是集团总裁)
-        genre: 类型片, 可选: revenge(复仇逆袭), hidden_identity(马甲大佬), sci_fi(科幻悬疑), time_loop(时间循环), werewolf(狼人命运), ceo_fate(霸总)
-        duration: 单集时长, 如 60s / 90s / 3min
-        episodes: 集数(每集独立钩子)
-    """
-    charged, msg = ledger.charge(user_id, "drama_outline")
-    if not charged:
-        return msg
-    g = GENRES.get(genre)
-    if not g:
-        return f"未知类型片 '{genre}'。可选: {_genre_list()}"
-    beats = "\n".join(
-        f"- **{b['beat']}** ({b['time']}): {b['goal']}" for b in g["beats"]
-    )
-    hooks = "\n".join(f"{i+1}. {h}" for i, h in enumerate(g["hooks"]))
-    cliffs = "\n".join(f"- {c}" for c in g["cliffhangers"])
-    return _ok(f"""# 短剧大纲生成指令 — {g['name']}
-
-**设定**: {premise}
-**单集时长**: {duration} | **集数**: {episodes} | **画幅**: 9:16 竖屏
-
-## 节拍结构(严格按时间轴执行)
-{beats}
-
-## 开场钩子备选(选最强的一个)
-{hooks}
-
-## 结尾钩子库(每集必须用不同的)
-{cliffs}
-
-## 视觉风格锚点
-{g['visual']}
-
-## 执行要求
-1. 基于以上节拍为每集写完整剧本: 场景描述 + 台词 + 音效提示
-2. 每个钩子必须在3秒内生效, 禁止铺垫
-3. 写完调用 storyboard_kit 生成分镜表
-({msg})""")
-
-
-@mcp.tool()
-def storyboard_kit(script: str, shot_count: int = 8, platform: str = "seedance", style: str = "", user_id: str = "demo") -> str:
-    """Generate a shot-by-shot storyboard table with platform-optimized video prompts.
-
-    Args:
-        script: 剧本或大纲文本
-        shot_count: 分镜数量(60s短剧建议6-10个)
-        platform: 目标平台, 可选: seedance, kling, veo, runway, sora
-        style: 额外风格要求(可选)
-    """
-    charged, msg = ledger.charge(user_id, "storyboard_kit")
-    if not charged:
-        return msg
-    p = PLATFORMS.get(platform, PLATFORMS["seedance"])
-    rows = "\n".join(
-        f"| {i+1} | {['特写','中景','全景','近景'][i%4]} | {p['camera_keywords'][i%len(p['camera_keywords'])]} | 3-5s | (待填: 画面内容) | (台词/音效) | (调用 video_prompt 生成) |"
-        for i in range(shot_count)
-    )
-    return _ok(f"""# 分镜表 — 目标平台: {p['name']}
-
-**平台语法**: {p['syntax']}
-**运镜关键词**: {', '.join(p['camera_keywords'])}
-**备注**: {p['notes']}
-
-{SHOT_TABLE_HEADER}
-{rows}
-
-## 执行要求
-1. 根据剧本填充每个分镜的[画面内容]与[台词/音效]
-2. 每个分镜调用 video_prompt 工具生成平台优化的视频提示词
-3. 首尾帧要设计成可衔接(上集尾帧=下集首帧)
-({msg})""")
-
-
-@mcp.tool()
-def character_lock(character: str, role: str = "protagonist", user_id: str = "demo") -> str:
-    """Build a character consistency prompt kit (appearance lock, wardrobe set, scene anchors).
-
-    Args:
-        character: 角色描述(外貌/气质/服装)
-        role: 角色定位 protagonist / antagonist / supporting
-    """
-    charged, msg = ledger.charge(user_id, "character_lock")
-    if not charged:
-        return msg
-    return _ok(f"""# 角色一致性锁定包 — {role}
-
-**角色设定**: {character}
-
-## 外观锁定提示词(每个镜头必带, 一字不改)
-- 生成: "[角色名], [精确外貌描述: 年龄段/发型/瞳色/脸型], [标志性特征], [服装1], 9:16 vertical, cinematic lighting"
-- 负向: "多余的手指, 变形面部, 服装突变, 发色改变"
-
-## 服装/场景锚点
-1. 主服装: [描述+颜色+材质] — 全集不变
-2. 场景A锚点: [固定光源方向/色调/背景元素]
-
-## 一致性策略
-- 文生视频: 每个镜头提示词前缀拼接外观锁定文本
-- 图生视频: 先生成角色定妆照(三视图), 作为首帧参考图
-- 多镜头: 同平台同批次生成, 避免跨批次风格漂移
-
-## 执行要求
-把[占位符]替换为具体设定后, 外观锁定文本将作为所有分镜提示词的前缀。
-({msg})""")
-
-
-@mcp.tool()
-def video_prompt(shot_desc: str, platform: str = "seedance", camera: str = "", user_id: str = "demo") -> str:
-    """Optimize a single shot description into a platform-specific video generation prompt.
-
-    Args:
-        shot_desc: 镜头画面描述
-        platform: 目标平台, 可选: seedance, kling, veo, runway, sora
-        camera: 运镜方式(可选, 覆盖平台默认)
-    """
-    charged, msg = ledger.charge(user_id, "video_prompt")
-    if not charged:
-        return msg
-    p = PLATFORMS.get(platform, PLATFORMS["seedance"])
-    cam = camera or p["camera_keywords"][0]
-    return _ok(f"""# 视频提示词 — {p['name']}
-
-**原始镜头**: {shot_desc}
-**运镜**: {cam}
-
-## 优化后提示词
-{shot_desc}, {cam}, {p['syntax'].split(';')[0] if ';' in p['syntax'] else p['syntax']}, 9:16 vertical, cinematic, high detail
-
-## 平台要点
-- 语法: {p['syntax']}
-- 运镜备选: {', '.join(p['camera_keywords'])}
-- 注意: {p['notes']}
-
-## 执行要求
-确认角色外观锁定已作为前缀拼接(见 character_lock), 再送入模型。
-({msg})""")
+def _bug(msg: str) -> str:
+    return msg
 
 
 def _fal_generate(model: str, payload: dict) -> Optional[str]:
-    """Call fal.ai queue API. Returns first asset URL or None."""
+    """Call fal.ai API. Returns first asset URL or None."""
     key = os.environ.get("FAL_KEY")
     if not key:
         return None
@@ -219,37 +71,136 @@ def _fal_generate(model: str, payload: dict) -> Optional[str]:
         return f"fal error: {e}"
 
 
-@mcp.tool()
-def render_image(prompt: str, user_id: str = "demo") -> str:
-    """Generate an image from a prompt via fal.ai (needs FAL_KEY env; demo mode returns the prompt).
-
-    Args:
-        prompt: 图像提示词(记得拼接角色外观锁定前缀)
-    """
-    charged, msg = ledger.charge(user_id, "render_image")
-    if not charged:
-        return msg
-    url = _fal_generate("fal-ai/flux/schnell", {"prompt": prompt, "image_size": "portrait_16_9"})
-    if url and not url.startswith("fal error"):
-        return f"![generated]({url})\n({msg})"
-    return f"[demo] 设置 FAL_KEY 后直接出图。提示词已就绪:\n{prompt}\n({msg})"
-
+# ---------- tools ----------
 
 @mcp.tool()
-def render_video(prompt: str, platform: str = "seedance", user_id: str = "demo") -> str:
-    """Generate a video clip (needs provider key; demo mode returns the optimized prompt).
+def drama_outline(premise: str, genre: str = "revenge", duration: str = "90s", episodes: int = 1, user_id: str = "demo") -> str:
+    """Turn a one-line premise into a structured short-drama beat sheet with hooks, timing and cliffhangers. Cost: 1 credit.
 
     Args:
-        prompt: 视频提示词(来自 video_prompt 工具)
-        platform: 目标平台
+        premise: one-line premise (e.g. a janitor is fired by the CEO - then the board finds out the company is hers)
+        genre: revenge | hidden_identity | sci_fi | time_loop | werewolf | ceo_fate
+        duration: episode length, e.g. 60s / 90s / 3min
+        episodes: number of episodes
     """
-    charged, msg = ledger.charge(user_id, "render_video")
+    g = GENRES.get(genre)
+    if not g:
+        return f"Unknown genre '{genre}'. Options: {_genre_list()}"
+    charged, msg = ledger.charge(user_id, "drama_outline")
     if not charged:
         return msg
-    url = _fal_generate("fal-ai/kling-video/v2/master/text-to-video", {"prompt": prompt})
-    if url and not url.startswith("fal error"):
-        return f"[video] {url}\n({msg})"
-    return f"[demo] 设置 FAL_KEY 后直接出片。提示词已就绪:\n{prompt}\n({msg})"
+    beats = "\n".join(f"- **{b['beat']}** ({b['time']}): {b['goal']}" for b in g["beats"])
+    hooks = "\n".join(f"{i + 1}. {h}" for i, h in enumerate(g["hooks"]))
+    cliffs = "\n".join(f"- {c}" for c in g["cliffhangers"])
+    return (
+        f"# Short-drama beat sheet - {g['name']}\n\n"
+        f"**Premise**: {premise}\n"
+        f"**Episode length**: {duration} | **Episodes**: {episodes} | **Aspect**: 9:16 vertical\n\n"
+        f"## Beat structure (follow the timeline strictly)\n{beats}\n\n"
+        f"## Opening hook options (pick the strongest)\n{hooks}\n\n"
+        f"## Cliffhanger library (different one per episode)\n{cliffs}\n\n"
+        f"## Visual style anchor\n{g['visual']}\n\n"
+        f"## Execution rules\n"
+        f"1. Write the full script for each episode from these beats: scene description + dialogue + sound cues.\n"
+        f"2. Every hook must land within 3 seconds; no long setup.\n"
+        f"3. After writing, call storyboard_kit to build the shot list.\n"
+        f"({msg})"
+    )
+
+
+@mcp.tool()
+def storyboard_kit(script: str, shot_count: int = 8, platform: str = "seedance", style: str = "", user_id: str = "demo") -> str:
+    """Generate a shot-by-shot storyboard table with platform-optimized video prompts. Cost: 2 credits.
+
+    Args:
+        script: script or outline text
+        shot_count: number of shots (6-10 for a 60s episode)
+        platform: seedance | kling | veo | runway | sora
+        style: extra style notes (optional)
+    """
+    charged, msg = ledger.charge(user_id, "storyboard_kit")
+    if not charged:
+        return msg
+    p = PLATFORMS.get(platform, PLATFORMS["seedance"])
+    n = max(1, min(40, int(shot_count or 8)))
+    sizes = ["Close-up", "Medium shot", "Wide shot", "Medium close-up"]
+    rows = "\n".join(
+        f"| {i + 1} | {sizes[i % 4]} | {p['camera_keywords'][i % len(p['camera_keywords'])]} | 3-5s | (fill: visual) | (dialogue/SFX) | (use video_prompt) |"
+        for i in range(n)
+    )
+    return (
+        f"# Storyboard - platform: {p['name']}\n\n"
+        f"**Platform grammar**: {p['syntax']}\n"
+        f"**Camera keywords**: {', '.join(p['camera_keywords'])}\n"
+        f"**Notes**: {p['notes']}\n"
+        f"{'**Style**: ' + style + chr(10) if style else ''}\n"
+        f"{SHOT_TABLE_HEADER}\n{rows}\n\n"
+        f"## Execution rules\n"
+        f"1. Fill every shot's [visual] and [dialogue/SFX] from the script.\n"
+        f"2. Call video_prompt for each shot to get the final platform prompt.\n"
+        f"3. Design first/last frames so episodes connect (episode N last frame = episode N+1 first frame).\n"
+        f"({msg})"
+    )
+
+
+@mcp.tool()
+def character_lock(character: str, role: str = "protagonist", user_id: str = "demo") -> str:
+    """Build a character-consistency prompt kit (appearance lock, wardrobe set, scene anchors, negative prompts). Cost: 1 credit.
+
+    Args:
+        character: character description (look, age, vibe, outfit)
+        role: protagonist | antagonist | supporting
+    """
+    charged, msg = ledger.charge(user_id, "character_lock")
+    if not charged:
+        return msg
+    return (
+        f"# Character consistency kit - {role}\n\n"
+        f"**Character**: {character}\n\n"
+        f"## Appearance lock (prepend to every shot prompt, verbatim)\n"
+        f"- Positive: \"[name], [precise look: age / hairstyle / eye colour / face shape], [signature feature], [outfit], 9:16 vertical, cinematic lighting\"\n"
+        f"- Negative: \"extra fingers, deformed face, clothing change, hair colour change\"\n\n"
+        f"## Wardrobe / set anchors\n"
+        f"1. Main outfit: [describe + colour + material] - unchanged through the episode.\n"
+        f"2. Set A anchor: [fixed light direction / tone / background elements].\n\n"
+        f"## Consistency strategy\n"
+        f"- Text-to-video: prepend the appearance lock text to every shot prompt.\n"
+        f"- Image-to-video: generate one character reference sheet first and use it as the first frame.\n"
+        f"- Multi-shot: generate in one batch on the same platform to avoid style drift.\n\n"
+        f"## Execution rules\n"
+        f"Replace the [placeholders] with concrete details; the appearance lock then becomes the prefix for every storyboard prompt.\n"
+        f"({msg})"
+    )
+
+
+@mcp.tool()
+def video_prompt(shot_desc: str, platform: str = "seedance", camera: str = "", user_id: str = "demo") -> str:
+    """Optimize one shot description into a platform-specific video generation prompt. Cost: 1 credit.
+
+    Args:
+        shot_desc: shot description
+        platform: seedance | kling | veo | runway | sora
+        camera: camera move (optional; overrides the platform default)
+    """
+    charged, msg = ledger.charge(user_id, "video_prompt")
+    if not charged:
+        return msg
+    p = PLATFORMS.get(platform, PLATFORMS["seedance"])
+    cam = camera or p["camera_keywords"][0]
+    head = p["syntax"].split(";")[0] if ";" in p["syntax"] else p["syntax"]
+    return (
+        f"# Video prompt - {p['name']}\n\n"
+        f"**Original shot**: {shot_desc}\n"
+        f"**Camera**: {cam}\n\n"
+        f"## Optimised prompt\n{shot_desc}, {cam}, {head}, 9:16 vertical, cinematic, high detail\n\n"
+        f"## Platform notes\n"
+        f"- Grammar: {p['syntax']}\n"
+        f"- Camera alternatives: {', '.join(p['camera_keywords'])}\n"
+        f"- Watch out: {p['notes']}\n\n"
+        f"## Execution rule\n"
+        f"Make sure the character appearance lock (character_lock) is prepended before sending to the model.\n"
+        f"({msg})"
+    )
 
 
 @mcp.tool()
@@ -257,15 +208,15 @@ def subtitle_srt(lines: str, total_seconds: float = 60, user_id: str = "demo") -
     """Turn a list of dialogue/narration lines into a ready-to-use SRT subtitle file with timings spread across the episode length. Cost: 1 credit.
 
     Args:
-        lines: 台词/旁白, 每行一句
-        total_seconds: 本集总时长(秒), 默认 60
+        lines: script lines, one per line (dialogue or narration)
+        total_seconds: total episode length in seconds
     """
+    raw = [x.strip() for x in lines.splitlines() if x.strip()]
+    if not raw:
+        return "No lines given."
     charged, msg = ledger.charge(user_id, "subtitle_srt")
     if not charged:
         return msg
-    raw = [x.strip() for x in lines.splitlines() if x.strip()]
-    if not raw:
-        return "没有可用台词行 (lines 为空)。"
     total = max(3.0, float(total_seconds or 60))
     per = total / len(raw)
 
@@ -277,7 +228,13 @@ def subtitle_srt(lines: str, total_seconds: float = 60, user_id: str = "demo") -
         return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
 
     blocks = [f"{i + 1}\n{ts(i * per)} --> {ts((i + 1) * per - 0.05)}\n{line}" for i, line in enumerate(raw)]
-    return _ok("# 字幕文件 (SRT)\n\n保存下面的内容为 subtitles.srt:\n\n```srt\n" + "\n\n".join(blocks) + "\n```\n\n## 执行要求\n1. 把上面代码块存成 subtitles.srt\n2. 按最终剪辑微调时间轴, 每条字幕不超过两行\n(" + msg + ")")
+    return (
+        "# Subtitle file (SRT)\n\nSave the block below as subtitles.srt:\n\n```srt\n"
+        + "\n".join(blocks)
+        + "\n```\n\n## Execution rules\n1. Copy the block into a file named subtitles.srt.\n2. Adjust timings to the final cut if needed; keep each cue under two lines.\n("
+        + msg
+        + ")"
+    )
 
 
 @mcp.tool()
@@ -285,17 +242,17 @@ def series_outline(premise: str, genre: str = "revenge", episodes: int = 6, dura
     """Plan a multi-episode short-drama series from one premise: per-episode hook, beat focus and cliffhanger, with a continuity thread. Cost: 2 credits.
 
     Args:
-        premise: 一句话前提
-        genre: 类型片, 可选: revenge, hidden_identity, sci_fi, time_loop, werewolf, ceo_fate
-        episodes: 集数 (1-30)
-        duration: 每集时长, 如 60s / 90s
+        premise: one-line premise
+        genre: revenge | hidden_identity | sci_fi | time_loop | werewolf | ceo_fate
+        episodes: number of episodes (1-30)
+        duration: length of each episode, e.g. 60s / 90s
     """
+    g = GENRES.get(genre)
+    if not g:
+        return f"Unknown genre '{genre}'. Options: {_genre_list()}"
     charged, msg = ledger.charge(user_id, "series_outline")
     if not charged:
         return msg
-    g = GENRES.get(genre)
-    if not g:
-        return f"未知类型片 '{genre}'。可选: {_genre_list()}"
     n = max(1, min(30, int(episodes or 6)))
     rows = []
     for i in range(n):
@@ -303,24 +260,21 @@ def series_outline(premise: str, genre: str = "revenge", episodes: int = 6, dura
         cliff = g["cliffhangers"][i % len(g["cliffhangers"])].replace("|", "/")
         beat = g["beats"][i % len(g["beats"])]
         rows.append(f"| EP{i + 1} | {hook} | {beat['beat']} ({beat['time']}) | {cliff} |")
-    return _ok(f"""# 系列短剧规划 — {g['name']} ({n} 集)
-
-**设定**: {premise}
-**每集时长**: {duration} | **画幅**: 9:16
-
-| 集 | 开场钩子 | 节拍重点 | 结尾钩子 |
-|---|---|---|---|
-{chr(10).join(rows)}
-
-## 连续性主线
-- 第 N 集的结尾钩子必须在第 N+1 集前 15 秒内被解决或反转
-- 留一个贯穿全系列的信物/地点/口头禅
-
-## 执行要求
-1. 每集用 drama_outline 展开该集节拍
-2. 再用 storyboard_kit 生成分镜
-3. 视觉风格锚点: {g['visual']}
-({msg})""")
+    return (
+        f"# Series plan - {g['name']} ({n} episodes)\n\n"
+        f"**Premise**: {premise}\n"
+        f"**Episode length**: {duration} | **Aspect**: 9:16\n\n"
+        f"| Episode | Opening hook | Beat focus | Cliffhanger |\n|---|---|---|---|\n"
+        + "\n".join(rows)
+        + f"\n\n## Continuity thread\n"
+        f"- Episode N cliffhanger must be resolved (or twisted) in the first 15 seconds of episode N+1.\n"
+        f"- Keep one recurring prop / place / phrase as the series signature.\n\n"
+        f"## Execution rules\n"
+        f"1. For each episode, call drama_outline with that episode's premise to expand the beats.\n"
+        f"2. Then call storyboard_kit for the shot list.\n"
+        f"3. Visual style anchor: {g['visual']}\n"
+        f"({msg})"
+    )
 
 
 @mcp.tool()
@@ -328,31 +282,28 @@ def hook_variants(premise: str, genre: str = "revenge", user_id: str = "demo") -
     """Generate opening-hook options (first 3 seconds) for a premise using the genre hook library, ready for A/B testing. Cost: 1 credit.
 
     Args:
-        premise: 一句话前提或场景
-        genre: 类型片, 可选: revenge, hidden_identity, sci_fi, time_loop, werewolf, ceo_fate
+        premise: one-line premise or scene idea
+        genre: revenge | hidden_identity | sci_fi | time_loop | werewolf | ceo_fate
     """
+    g = GENRES.get(genre)
+    if not g:
+        return f"Unknown genre '{genre}'. Options: {_genre_list()}"
     charged, msg = ledger.charge(user_id, "hook_variants")
     if not charged:
         return msg
-    g = GENRES.get(genre)
-    if not g:
-        return f"未知类型片 '{genre}'。可选: {_genre_list()}"
     lst = "\n".join(f"{i + 1}. {h}" for i, h in enumerate(g["hooks"]))
-    return _ok(f"""# 开场钩子备选 (前 3 秒) — {g['name']}
-
-**设定**: {premise}
-
-## 来自类型片钩子库
-{lst}
-
-## A/B 测试方法
-1. 每个钩子写成前 3 秒的镜头: 画面 + 一句台词/字幕
-2. 每个钩子单独发一条短视频测试, 其余剧情保持一致
-3. 把 3 秒留存最高的版本扩成完整一集
-
-## 执行要求
-挑最强的一个钩子, 调 drama_outline 生成完整节拍表。
-({msg})""")
+    return (
+        f"# Opening hook options (first 3 seconds) - {g['name']}\n\n"
+        f"**Premise**: {premise}\n\n"
+        f"## From the genre hook library\n{lst}\n\n"
+        f"## A/B test instructions\n"
+        f"1. Write each hook as the first 3-second shot: visual + one line of dialogue/subtitle.\n"
+        f"2. Post each as a separate short clip; keep the rest of the episode identical.\n"
+        f"3. Scale the version with the highest 3-second retention.\n\n"
+        f"## Execution rules\n"
+        f"Pick the strongest hook for the episode, then call drama_outline to build the full beat sheet.\n"
+        f"({msg})"
+    )
 
 
 @mcp.tool()
@@ -360,8 +311,8 @@ def adapt_for_platform(shot_desc: str, camera: str = "", user_id: str = "demo") 
     """Take ONE shot description and produce optimised prompts for all five video platforms (seedance, kling, veo, runway, sora) side by side. Cost: 1 credit.
 
     Args:
-        shot_desc: 镜头画面描述
-        camera: 运镜方式(可选)
+        shot_desc: shot description
+        camera: camera move (optional)
     """
     charged, msg = ledger.charge(user_id, "adapt_for_platform")
     if not charged:
@@ -370,8 +321,134 @@ def adapt_for_platform(shot_desc: str, camera: str = "", user_id: str = "demo") 
     for k, p in PLATFORMS.items():
         cam = camera or p["camera_keywords"][0]
         head = p["syntax"].split(";")[0] if ";" in p["syntax"] else p["syntax"]
-        parts.append(f"### {p['name']}\n{shot_desc}, {cam}, {head}, 9:16 vertical, cinematic, high detail\n_(注意: {p['notes']})_")
-    return _ok("# 同一镜头 · 五平台适配\n\n**原始镜头**: " + shot_desc + "\n\n" + "\n\n".join(parts) + "\n\n## 执行要求\n每个版本前都要拼接 character_lock 的外观锁定文本。\n(" + msg + ")")
+        parts.append(f"### {p['name']}\n{shot_desc}, {cam}, {head}, 9:16 vertical, cinematic, high detail\n_(watch out: {p['notes']})_")
+    return (
+        "# Same shot adapted for five platforms\n\n**Original shot**: "
+        + shot_desc
+        + "\n\n"
+        + "\n\n".join(parts)
+        + "\n\n## Execution rule\nPrepend the character appearance lock (character_lock) to every version before generating.\n("
+        + msg
+        + ")"
+    )
+
+
+def _render_bible(b: dict) -> str:
+    out = []
+    if b.get("premise"):
+        out.append(f"**Premise**: {b['premise']}")
+    if b.get("genre"):
+        out.append(f"**Genre**: {b['genre']}")
+    if b.get("setting"):
+        out.append(f"**Setting / visual anchors**: {b['setting']}")
+    if b.get("characters"):
+        out.append(f"**Characters (appearance locks)**:\n{b['characters']}")
+    if b.get("continuity"):
+        out.append(f"**Continuity notes**:\n{b['continuity']}")
+    if b.get("last_cliffhanger"):
+        out.append(f"**Last cliffhanger (next episode must pay this off)**: {b['last_cliffhanger']}")
+    import time as _t
+    out.append(f"_Updated {_t.strftime('%Y-%m-%d', _t.localtime(b.get('updated') or b.get('created') or _t.time()))}_")
+    return "\n\n".join(out)
+
+
+@mcp.tool()
+def story_bible(action: str = "get", project: str = "main", premise: str = "", genre: str = "", characters: str = "", setting: str = "", continuity: str = "", last_cliffhanger: str = "", user_id: str = "demo") -> str:
+    """Persistent per-account story bible that survives across chats and sessions. Save premise, genre, characters (with appearance locks), world/visual anchors, continuity notes and the last cliffhanger; read them back from any conversation. Actions: save | get | list | delete. Cost: 1 credit for save/delete; get and list are free.
+
+    Args:
+        action: save | get | list | delete
+        project: project name (default: main)
+        premise: one-line premise
+        genre: revenge | hidden_identity | sci_fi | time_loop | werewolf | ceo_fate
+        characters: characters with appearance locks / wardrobe anchors
+        setting: world and visual anchors
+        continuity: continuity notes: props, secrets planted, promises made
+        last_cliffhanger: cliffhanger the next episode must pay off
+    """
+    action = (action or "get").lower()
+    msg = ""
+    if action in ("save", "delete"):
+        charged, msg = ledger.charge(user_id, "story_bible")
+        if not charged:
+            return msg
+    bibles = ledger.data.setdefault("bibles", {})
+    book = bibles.setdefault(user_id, {})
+    project = (project or "main").strip()[:60] or "main"
+    if action == "list":
+        if not book:
+            return 'No story bibles yet. Call story_bible with action="save" to create one.'
+        rows = [f"- **{n}** ({b.get('genre') or 'genre not set'}): {b.get('premise') or 'no premise yet'}" for n, b in book.items()]
+        return f"# Story bibles ({len(book)})\n" + "\n".join(rows)
+    if action == "get":
+        b = book.get(project)
+        if not b:
+            return f"No story bible named '{project}'. Use action=\"save\" to create it, or action=\"list\" to see existing ones."
+        return f"# Story bible - {project}\n\n" + _render_bible(b)
+    if action == "delete":
+        if project not in book:
+            raise ValueError(f"No story bible named '{project}'.")
+        del book[project]
+        ledger._save()
+        return f"Deleted story bible '{project}'.\n({msg})"
+    if action == "save":
+        if project not in book and len(book) >= 8:
+            raise ValueError('Story bible limit reached (8 projects per license). Delete one with action="delete" first.')
+        import time as _t
+        b = book.get(project, {"created": _t.time()})
+        for k, v in (("premise", premise), ("genre", genre), ("characters", characters), ("setting", setting), ("continuity", continuity), ("last_cliffhanger", last_cliffhanger)):
+            if v and str(v).strip():
+                b[k] = str(v)[:1500]
+        b["updated"] = _t.time()
+        book[project] = b
+        ledger._save()
+        return (
+            f"# Story bible saved - {project}\n\n" + _render_bible(b)
+            + f"\n\nRead it back from any session with story_bible(action=\"get\", project=\"{project}\").\n({msg})"
+        )
+    raise ValueError(f"Unknown action '{action}'. Use save | get | list | delete.")
+
+
+@mcp.tool()
+def credits_balance(user_id: str = "demo") -> str:
+    """Show your DramaForge credit balance and the price list. Free (0 credits)."""
+    return (
+        f"Balance: {ledger.balance(user_id)} credits.\n"
+        f"Price list: drama_outline 1, storyboard_kit 2, character_lock 1, video_prompt 1, subtitle_srt 1, series_outline 2, hook_variants 1, adapt_for_platform 1, story_bible 1 (get/list free), render_image 10 (BYOK FAL_KEY), render_video 40 (BYOK FAL_KEY)."
+    )
+
+
+@mcp.tool()
+def render_image(prompt: str, user_id: str = "demo") -> str:
+    """Generate an image from a prompt via fal.ai (needs FAL_KEY env; demo mode returns the prompt). Cost: 10 credits.
+
+    Args:
+        prompt: image prompt (include the character appearance lock prefix)
+    """
+    charged, msg = ledger.charge(user_id, "render_image")
+    if not charged:
+        return msg
+    url = _fal_generate("fal-ai/flux/schnell", {"prompt": prompt, "image_size": "portrait_16_9"})
+    if url and not url.startswith("fal error"):
+        return f"![generated]({url})\n({msg})"
+    return f"[demo] Set FAL_KEY to render directly. Prompt is ready:\n{prompt}\n({msg})"
+
+
+@mcp.tool()
+def render_video(prompt: str, platform: str = "seedance", user_id: str = "demo") -> str:
+    """Generate a short video clip via fal.ai (needs FAL_KEY env; demo mode returns the prompt). Cost: 40 credits.
+
+    Args:
+        prompt: video prompt (from video_prompt tool)
+        platform: target platform (informational)
+    """
+    charged, msg = ledger.charge(user_id, "render_video")
+    if not charged:
+        return msg
+    url = _fal_generate("fal-ai/kling-video/v2/master/text-to-video", {"prompt": prompt})
+    if url and not url.startswith("fal error"):
+        return f"[video] {url}\n({msg})"
+    return f"[demo] Set FAL_KEY to render directly. Prompt is ready:\n{prompt}\n({msg})"
 
 
 def cli() -> None:
