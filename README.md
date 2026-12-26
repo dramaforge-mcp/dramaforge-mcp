@@ -1,6 +1,6 @@
 # DramaForge MCP
 
-**The AI short-drama production line for Claude, ChatGPT & Cursor** — beat sheets, storyboard shot lists, character locks, platform video prompts for Seedance / Kling / Veo / Runway / Sora, SRT subtitles and series plans, as an MCP server.
+**The AI short-drama production line for Claude, ChatGPT & Cursor** — genre beat engines (10 hooks + 10 cliffhangers per genre), storyboard shot lists, character locks, platform video prompts for Seedance / Kling / Veo / Runway / Sora, SRT subtitles, series plans and a persistent story bible that keeps projects consistent across chats — as an MCP server.
 
 - Website: https://getdramaforge.com
 - 30-second demo: https://getdramaforge.com/demo.html
@@ -22,6 +22,7 @@
 | `series_outline` | Premise → multi-episode series plan | 2 |
 | `hook_variants` | Opening-hook A/B options | 1 |
 | `adapt_for_platform` | The same shot adapted for five video platforms | 1 |
+| `story_bible` | Persistent per-account story bible (premise, cast with appearance locks, continuity, last cliffhanger) that survives across chats — get/list are free | 1 |
 | `credits_balance` | Current balance and price list | 0 |
 | `render_image` | Render an image with your own fal.ai key (BYOK) | 10 |
 | `render_video` | Render a short video clip with your own fal.ai key (BYOK) | 40 |
@@ -79,7 +80,7 @@ Environment variables:
 
 ## Files
 
-- `server.py` — MCP server (FastMCP, stdio) with the 10 local tools
+- `server.py` — MCP server (FastMCP, stdio) with all 12 tools
 - `credits.py` — credit ledger + Creem license validation/activation
 - `templates.py` — genre / platform prompt templates
 - `pyproject.toml`, `QUICKSTART.txt` — install helpers
