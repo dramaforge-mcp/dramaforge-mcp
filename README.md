@@ -1,5 +1,7 @@
 # DramaForge MCP
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-dramaforge-mcp-dramaforge-mcp-21fef2ad/badge.svg)](https://www.tensorblock.co/mcp/servers/github-dramaforge-mcp-dramaforge-mcp-21fef2ad)
+
 **The AI short-drama production line for Claude, ChatGPT & Cursor** — beat sheets, storyboard shot lists, character locks, platform video prompts for Seedance / Kling / Veo / Runway / Sora, SRT subtitles and series plans, as an MCP server.
 
 - Website: https://getdramaforge.com
